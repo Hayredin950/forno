@@ -2,25 +2,38 @@
 
 React 19 + Vite frontend with Express 5 + MongoDB backend, integrated with Razorpay payments.
 
+The whole app — frontend, API and media — is deployed on **Vercel**:
+the Vite build is served as static files and the Express app runs as a single
+serverless function at `/api`. Data lives in **MongoDB Atlas** (free M0) and
+admin image uploads go to **Cloudinary**.
+
 ---
 
 ## Project Structure
 
 ```
-forno-fullstack/
-├── frontend/        # React 19 + Vite + TailwindCSS + TypeScript
-└── backend/         # Express 5 + MongoDB + Mongoose + Razorpay
+forno/
+├── api/                # Vercel Function entrypoint (thin wrapper + esbuild bundle)
+├── frontend/           # React 19 + Vite + TailwindCSS + TypeScript
+├── backend/            # Express 5 + MongoDB + Mongoose + Razorpay
+├── vercel.json         # Build, rewrites, cron, function settings
+└── package.json        # npm workspaces (backend + frontend)
 ```
 
 ---
 
 ## Quick Start
 
-### 1. Backend Setup
+### 1. Install dependencies (from the repo root)
+
+```bash
+npm install          # installs both workspaces
+```
+
+### 2. Backend Setup
 
 ```bash
 cd backend
-npm install          # or: pnpm install / yarn install
 cp .env.example .env
 # Edit .env with your credentials (see below)
 npm run dev          # starts on http://localhost:5000
@@ -31,17 +44,18 @@ npm run dev          # starts on http://localhost:5000
 npm run seed
 ```
 
+You can skip this on deploy: the API auto-seeds an empty database on its first
+request.
+
 This creates:
-- 6 preset pizzas with images
-- 18 ingredients (bases, sauces, cheeses, veggies)
+- 30 preset pizzas with images
+- 22 ingredients (bases, sauces, cheeses, veggies)
 - 1 admin account: `admin@forno.com` / `Admin@123`
 
-### 2. Frontend Setup
+### 3. Frontend Setup
 
 ```bash
-cd frontend
-npm install          # or: pnpm install / yarn install
-npm run dev          # starts on http://localhost:5173
+npm run dev          # from the repo root, starts on http://localhost:5173
 ```
 
 The Vite dev server proxies `/api/*` requests to `http://localhost:5000`.
@@ -52,26 +66,46 @@ Open **http://localhost:5173** in your browser.
 
 ## Environment Variables (backend/.env)
 
+On Vercel these live in **Project → Settings → Environment Variables**; locally
+put them in `backend/.env`.
+
 | Variable | Required | Description |
 |---|---|---|
 | `MONGO_URI` | ✅ | MongoDB Atlas connection string |
 | `JWT_USER_SECRET` | ✅ | Secret for user JWT tokens (32+ chars) |
 | `JWT_ADMIN_SECRET` | ✅ | Secret for admin JWT tokens (32+ chars) |
-| `RAZORPAY_KEY_ID` | ✅ | Your Razorpay Key ID |
-| `RAZORPAY_KEY_SECRET` | ✅ | Your Razorpay Key Secret |
+| `RAZORPAY_KEY_ID` | ❌ | Razorpay Key ID (orders work in demo mode without it) |
+| `RAZORPAY_KEY_SECRET` | ❌ | Razorpay Key Secret |
+| `GOOGLE_CLIENT_ID` | ❌ | Google OAuth client ID — must match the frontend's `VITE_GOOGLE_CLIENT_ID` |
+| `CLOUDINARY_CLOUD_NAME` | ❌ | Cloudinary cloud name (image hosting) |
+| `CLOUDINARY_API_KEY` | ❌ | Cloudinary API key |
+| `CLOUDINARY_API_SECRET` | ❌ | Cloudinary API secret (used only to sign uploads) |
+| `CRON_SECRET` | ❌ | Shared secret for `/api/cron/low-stock` (Vercel Cron sends it) |
 | `PORT` | ❌ | API port (default: 5000) |
 | `NODE_ENV` | ❌ | `development` or `production` (default: development) |
 | `SKIP_EMAIL_VERIFICATION` | ❌ | `true` skips email verification on register (default in dev) |
 | `CLIENT_URL` | ❌ | Comma-separated allowed CORS origins |
+| `IMAGES_DIR` | ❌ | Absolute path to the images folder if it isn't in the repo |
 | `SMTP_*` | ❌ | SMTP settings (only needed when email verification is ON) |
+
+Without Cloudinary the API still works: admin uploads fall back to storing the
+image bytes in MongoDB (fine for local development, not for production).
 
 ### MongoDB Atlas Setup
 
 1. Go to [MongoDB Atlas](https://cloud.mongodb.com)
-2. Create a free cluster
-3. Add your IP (or `0.0.0.0/0` for any IP) under **Network Access**
+2. Create a free **M0** cluster
+3. Add `0.0.0.0/0` under **Network Access** — required because Vercel Functions
+   use changing egress IPs
 4. Create a database user under **Database Access**
-5. Get the connection string and set it as `MONGO_URI`
+5. Get the connection string, make sure it ends with `/forno?retryWrites=true&w=majority`,
+   and set it as `MONGO_URI`
+
+### Cloudinary Setup
+
+1. Sign up at [Cloudinary](https://cloudinary.com/users/register/free)
+2. Copy **Cloud name**, **API Key** and **API Secret** from the Dashboard
+3. Set them as `CLOUDINARY_CLOUD_NAME`, `CLOUDINARY_API_KEY`, `CLOUDINARY_API_SECRET`
 
 ### Razorpay Setup
 
@@ -120,22 +154,42 @@ Open **http://localhost:5173** in your browser.
 | Icons | Lucide React |
 | Routing | React Router 7 |
 | Backend | Node.js, Express 5, TypeScript |
-| Database | MongoDB + Mongoose 9 |
-| Auth | JWT (separate user/admin secrets) |
+| Database | MongoDB Atlas (M0) + Mongoose 9 |
+| Media | Cloudinary (signed direct uploads) |
+| Hosting | Vercel — static frontend + one bundled serverless API function |
+| Auth | JWT (separate user/admin secrets), bcryptjs, Google Identity |
 | Payments | Razorpay |
-| Security | Helmet, express-rate-limit, express-mongo-sanitize, bcrypt |
+| Security | Helmet, express-rate-limit, express-mongo-sanitize, bcryptjs |
 | Logging | Pino + pino-http |
 
 ---
 
-## Production Deployment
+## Production Deployment (Vercel)
 
-1. Build the frontend: `npm run build` → serves from `dist/`
-2. Build the backend: `npm run build` → serves from `dist/index.mjs`
-3. Set `NODE_ENV=production` and `SKIP_EMAIL_VERIFICATION=false`
-4. Configure SMTP credentials for email verification
-5. Set `CLIENT_URL` to your production domain
-6. Optionally serve the frontend `dist/` folder via Express as static files or a CDN
+Everything is deployed as one Vercel project linked to this repo:
+
+| Piece | How it runs |
+|---|---|
+| Frontend | `npm run build --workspace frontend` → `frontend/dist` static files |
+| API | `backend/src/serverless.ts` bundled by esbuild into `api/handler.mjs` (one function) |
+| Routing | `vercel.json` rewrites `/api/*` to the function and everything else to `index.html` |
+| Cron | Vercel Cron hits `/api/cron/low-stock` daily at 03:00 UTC |
+| Database | MongoDB Atlas M0 via `MONGO_URI` |
+| Images | Cloudinary CDN; seeds are static files in `frontend/public/images` |
+
+```bash
+npm run build                          # verify the frontend builds
+node backend/build-serverless.mjs      # verify the API bundle builds
+vercel deploy --prod                   # deploy (or just push to main)
+```
+
+Notes:
+
+- Vercel Functions are serverless, so the first request after idle pays a cold
+  start (~0.5–1.5 s). The Mongo connection is cached per instance.
+- `/api/healthz` reports the app and database state — use it to check a deploy.
+- If Mongo rejects connections with `tlsv1 alert internal error`, the client IP
+  is not on the Atlas Network Access list (add `0.0.0.0/0`).
 
 ---
 

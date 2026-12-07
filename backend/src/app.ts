@@ -95,6 +95,10 @@ const IMAGES_DIR =
 if (existsSync(IMAGES_DIR)) {
   app.use("/images", express.static(IMAGES_DIR, { maxAge: "7d", immutable: true }));
   logger.info({ dir: IMAGES_DIR }, "Serving /images from repo");
+} else if (process.env["VERCEL"]) {
+  // On Vercel the images are emitted into the static build and served by the
+  // CDN before the request ever reaches this function, so this is expected.
+  logger.info("/images is served by Vercel's static build");
 } else {
   logger.warn("Image directory not found; /images will 404 — set IMAGES_DIR to fix");
 }
