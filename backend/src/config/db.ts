@@ -49,6 +49,22 @@ export const ensureDb = async (): Promise<void> => {
 };
 
 /**
+ * Actively verify the database: connect if needed, then ping the server.
+ * Used by the health endpoint so a cold instance doesn't report a stale state.
+ */
+export const probeDb = async (): Promise<{ ok: boolean; state: string; error?: string }> => {
+  try {
+    await ensureDb();
+    const db = mongoose.connection.db;
+    if (!db) throw new Error("MongoDB connection has no database handle");
+    await db.admin().command({ ping: 1 });
+    return { ok: true, state: getDbState() };
+  } catch (err) {
+    return { ok: false, state: getDbState(), error: (err as Error).message };
+  }
+};
+
+/**
  * Local/self-hosted bootstrap: connect once, then keep retrying in the
  * background if the database is still provisioning. On Vercel, the function
  * entrypoint calls `ensureDb()` per request instead.

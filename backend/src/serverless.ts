@@ -1,6 +1,6 @@
 import type { IncomingMessage, ServerResponse } from "node:http";
 import app from "./app";
-import { ensureDb, getDbState, isDbConnected } from "./config/db";
+import { ensureDb, getDbState, isDbConnected, probeDb } from "./config/db";
 import { logger } from "./lib/logger";
 
 /**
@@ -35,27 +35,16 @@ export default async function handler(
   const path = url.split("?")[0];
 
   if (path === "/api/healthz" || path === "/healthz") {
-    // A fresh serverless instance has no Mongo connection yet, so try a short
-    // best-effort connect before reporting; otherwise this would always say
-    // "disconnected". The connection is cached, so this only costs time on the
-    // first probe of an instance.
-    if (!isDbConnected()) {
-      try {
-        await Promise.race([
-          ensureDb(),
-          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 6000)),
-        ]);
-      } catch {
-        /* reported below */
-      }
-    }
-    const database = getDbState();
+    // Ping the database so the answer is real even on a cold instance.
+    const probe = await probeDb();
     sendJson(res, 200, {
-      status: database === "connected" ? "ok" : "degraded",
-      database,
-      ready: database === "connected",
+      status: probe.ok ? "ok" : "degraded",
+      database: probe.state,
+      ready: probe.ok,
       seeded,
+      // Confirms which path Express receives, which is handy for rewrite issues.
       path,
+      ...(probe.error ? { error: probe.error.slice(0, 300) } : {}),
     });
     return;
   }
