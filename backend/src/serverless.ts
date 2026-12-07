@@ -35,9 +35,25 @@ export default async function handler(
   const path = url.split("?")[0];
 
   if (path === "/api/healthz" || path === "/healthz") {
+    // A fresh serverless instance has no Mongo connection yet, so try a short
+    // best-effort connect before reporting; otherwise this would always say
+    // "disconnected". The connection is cached, so this only costs time on the
+    // first probe of an instance.
+    if (!isDbConnected()) {
+      try {
+        await Promise.race([
+          ensureDb(),
+          new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), 6000)),
+        ]);
+      } catch {
+        /* reported below */
+      }
+    }
+    const database = getDbState();
     sendJson(res, 200, {
-      status: "ok",
-      database: getDbState(),
+      status: database === "connected" ? "ok" : "degraded",
+      database,
+      ready: database === "connected",
       seeded,
       path,
     });
