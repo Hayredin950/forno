@@ -1,5 +1,5 @@
 import type { Request, Response, NextFunction } from "express";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import crypto from "node:crypto";
 import { User, type ISavedAddress } from "../models/User";
 import type { AuthUserRequest } from "../middleware/authUser";

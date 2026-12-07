@@ -1,6 +1,6 @@
 import "dotenv/config";
 import mongoose from "mongoose";
-import bcrypt from "bcrypt";
+import bcrypt from "bcryptjs";
 import { Admin } from "./models/Admin";
 import { Ingredient } from "./models/Ingredient";
 import { Pizza } from "./models/Pizza";

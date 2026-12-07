@@ -6,10 +6,12 @@ import orderRouter from "./order.routes";
 import adminRouter from "./admin.routes";
 import inventoryRouter from "./inventory.routes";
 import siteRouter from "./site.routes";
+import cronRouter from "./cron.routes";
 
 const router: IRouter = Router();
 
 router.use(healthRouter);
+router.use(cronRouter);
 router.use(siteRouter);
 router.use("/auth", authRouter);
 router.use("/pizzas", pizzaRouter);

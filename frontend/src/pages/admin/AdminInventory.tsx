@@ -185,20 +185,14 @@ export default function AdminInventory() {
     }
   };
 
-  // Upload a file from the admin's computer and return the stored URL.
+  // Upload a file straight to Cloudinary (signed) and return its URL.
   const uploadFile = async (file: File | undefined): Promise<string | null> => {
     if (!file) return null;
-    if (file.size > 4 * 1024 * 1024) { toast('Image must be under 4MB', 'error'); return null; }
+    if (file.size > 8 * 1024 * 1024) { toast('Image must be under 8MB', 'error'); return null; }
     if (!file.type.startsWith('image/')) { toast('Please choose an image file', 'error'); return null; }
     setUploading(true);
     try {
-      const dataUrl = await new Promise<string>((resolve, reject) => {
-        const reader = new FileReader();
-        reader.onload = () => resolve(String(reader.result));
-        reader.onerror = () => reject(new Error('Could not read file'));
-        reader.readAsDataURL(file);
-      });
-      const res = await adminUploadApi.upload(dataUrl);
+      const res = await adminUploadApi.uploadFile(file);
       if (res.success && res.url) {
         toast('Image uploaded');
         return res.url;

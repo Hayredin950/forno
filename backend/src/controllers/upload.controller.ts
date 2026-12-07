@@ -4,6 +4,7 @@ import { Upload } from "../models/Upload";
 import { sendSuccess } from "../utils/apiResponse";
 import { ApiError } from "../utils/apiError";
 import { asyncHandler } from "../utils/asyncHandler";
+import { getCloudinary, getUploadSignature, isCloudinaryConfigured } from "../config/cloudinary";
 
 const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
 
@@ -17,11 +18,24 @@ const MAGIC: [Buffer, string[]][] = [
 ];
 
 /**
+ * GET /admin/upload/signature
+ * Returns a short-lived signature so the browser can upload the file directly
+ * to Cloudinary. This keeps images out of the serverless request body (Vercel
+ * caps request bodies at ~4.5 MB) and out of MongoDB.
+ */
+export const getUploadSignatureHandler = asyncHandler(async (_req: Request, res: Response) => {
+  if (!isCloudinaryConfigured()) {
+    throw new ApiError(503, "Cloudinary is not configured on this server");
+  }
+  sendSuccess(res, getUploadSignature());
+});
+
+/**
  * POST /admin/upload
  * Accepts a base64 data URL (or a plain http(s) URL, passed through unchanged).
- * Images are stored in MongoDB so they survive redeploys, and served back via
- * the public GET /uploads/:id route. Returns the URL to store on pizzas and
- * ingredients (e.g. "/uploads/507f1f77bcf86cd799439011").
+ * With Cloudinary configured the image is stored there and its CDN URL is
+ * returned. Without it, the legacy MongoDB storage is used so local
+ * development keeps working.
  */
 export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
   const dataUrl = String(req.body?.image ?? "").trim();
@@ -47,6 +61,16 @@ export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
   const valid = MAGIC.some(([sig, exts]) => exts.includes(ext) && buffer.subarray(0, sig.length).equals(sig));
   if (!valid) throw new ApiError(400, "file content does not match an image format");
 
+  if (isCloudinaryConfigured()) {
+    const result = await getCloudinary().uploader.upload(dataUrl, {
+      folder: "forno",
+      resource_type: "image",
+      // Let Cloudinary pick the best format/quality for every visitor.
+      transformation: [{ quality: "auto", fetch_format: "auto" }],
+    });
+    return sendSuccess(res, { url: result.secure_url });
+  }
+
   const upload = await Upload.create({
     mime: `image/${ext === "jpg" ? "jpeg" : ext}`,
     data: buffer,
@@ -58,7 +82,7 @@ export const uploadImage = asyncHandler(async (req: Request, res: Response) => {
 
 /**
  * GET /uploads/:id — public, serves a stored image with the correct content
- * type and long-lived cache headers (uploaded images never change).
+ * type and long-lived cache headers (legacy MongoDB-backed uploads).
  */
 export const getUpload = asyncHandler(async (req: Request, res: Response) => {
   const { id } = req.params as { id: string };

@@ -3,7 +3,13 @@ dist/
 build/
 *.log
 .env
+.env.local
+.vercel/
 .DS_Store
 glab.deb
 releases.json
 fix/
+.vercel
+.env*
+api/handler.mjs
+api/handler.mjs.map

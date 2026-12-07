@@ -26,7 +26,7 @@ const CART_KEY = 'forno_cart_v2';
 const getToken = () => localStorage.getItem(TOKEN_KEY);
 const getAdminToken = () => localStorage.getItem(ADMIN_TOKEN_KEY);
 
-// Seeded pizzas store a repo-relative path like "/images/1_Pepperoni_pizza.png".
+// Seeded pizzas store a repo-relative path like "/images/1_Pepperoni_pizza.jpg".
 // The backend now serves those files too, so resolve them against the API
 // origin (https://…/images/…) — that guarantees they load regardless of which
 // frontend origin the app is served from. Already-absolute URLs pass through,
@@ -1143,7 +1143,62 @@ export const adminSettingsApi = {
 
 // ─── Admin image upload ─────────────────────────────────────────────────────
 
+function fileToDataUrl(file: File): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader();
+    reader.onload = () => resolve(String(reader.result));
+    reader.onerror = () => reject(new Error('Could not read file'));
+    reader.readAsDataURL(file);
+  });
+}
+
 export const adminUploadApi = {
+  /**
+   * Upload a File straight to Cloudinary using a short-lived signature from the
+   * API. Going browser → Cloudinary avoids Vercel's ~4.5 MB request-body limit
+   * and keeps image bytes out of MongoDB. Falls back to the base64 endpoint
+   * when Cloudinary isn't configured (e.g. local development).
+   */
+  async uploadFile(file: File): Promise<{ success: boolean; url: string; message?: string }> {
+    try {
+      const sigRes = await adminFetch('/admin/upload/signature');
+      const sig = sigRes.data as {
+        cloudName?: string;
+        apiKey?: string;
+        timestamp?: number;
+        folder?: string;
+        signature?: string;
+      };
+
+      if (sig.cloudName && sig.apiKey && sig.timestamp && sig.signature) {
+        const form = new FormData();
+        form.append('file', file);
+        form.append('api_key', sig.apiKey);
+        form.append('timestamp', String(sig.timestamp));
+        form.append('signature', sig.signature);
+        form.append('folder', sig.folder ?? 'forno');
+
+        const r = await fetch(`https://api.cloudinary.com/v1_1/${sig.cloudName}/image/upload`, {
+          method: 'POST',
+          body: form,
+        });
+        const data = (await r.json().catch(() => ({}))) as {
+          secure_url?: string;
+          error?: { message?: string };
+        };
+        if (!r.ok || !data.secure_url) {
+          throw new Error(data.error?.message ?? 'Cloudinary upload failed');
+        }
+        return { success: true, url: data.secure_url };
+      }
+    } catch {
+      // Signature/Cloudinary unavailable — fall back to the API below.
+    }
+
+    const dataUrl = await fileToDataUrl(file);
+    return this.upload(dataUrl);
+  },
+
   /** Persist a base64 data URL (or pass through a plain http(s) URL). */
   async upload(dataUrl: string): Promise<{ success: boolean; url: string; message?: string }> {
     try {

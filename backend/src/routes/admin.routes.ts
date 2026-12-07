@@ -12,7 +12,7 @@ import {
 import { listUsers, toggleUserActive, deleteUser } from "../controllers/users.controller";
 import { authAdmin } from "../middleware/authAdmin";
 import { validate } from "../middleware/validate";
-import { uploadImage } from "../controllers/upload.controller";
+import { getUploadSignatureHandler, uploadImage } from "../controllers/upload.controller";
 import {
   getAdminSettings,
   updateAdminSettings,
@@ -50,7 +50,9 @@ router.get("/settings", getAdminSettings);
 router.put("/settings", updateAdminSettings);
 router.get("/settings/subscribers", listSubscribers);
 
-// Image upload (base64 data URL → stored under /images/uploads/…)
+// Image upload: the browser uploads directly to Cloudinary using this
+// signature; the legacy base64 endpoint remains as a fallback.
+router.get("/upload/signature", getUploadSignatureHandler);
 router.post("/upload", uploadImage);
 
 export default router;
